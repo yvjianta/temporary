@@ -164,7 +164,7 @@ main{
   -webkit-tap-highlight-color:transparent;
 }
 .btn:active{transform:scale(.97)}
-.btn--primary{background:var(--green-700);color:#FFFFFF}
+.btn--primary{background:var(--green-700);color:#FFFFFF;min-height:48px}
 .btn--primary:active{filter:brightness(.94)}
 .btn--block{display:flex;width:100%}
 .btn--lg{min-height:52px;font-size:var(--fs-16)}
@@ -376,7 +376,7 @@ main{
 .toast{
   position:fixed;
   left:50%;
-  bottom:calc(var(--tabbar-h) + 20px + env(safe-area-inset-bottom));
+  bottom:calc(var(--tabbar-h) + 88px + 1px + env(safe-area-inset-bottom));
   transform:translateX(-50%) translateY(8px);
   background:var(--ink);
   color:#FFFFFF;
