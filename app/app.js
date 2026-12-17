@@ -20,6 +20,22 @@
 
   var AVATAR_BG = ['#DCEBD4', '#F6E2A8', '#D8E8E0', '#F2E6C9'];
 
+  var PLACES = ['图书馆', '教学楼', '咖啡馆', '宿舍自习室'];
+  var PUNCH_TYPES = [
+    { type: 'start', btn: '我已开始学习' },
+    { type: 'break', btn: '休息一下' },
+    { type: 'finish', btn: '今天完成✅' }
+  ];
+  var REPLIES = {
+    start: '我也开始学习了，咱们一起专注。',
+    break: '好，休息一下，5 分钟后回来。',
+    finish: '今天完成，辛苦啦，明天继续。'
+  };
+  var REPLY_MIN = 1200;
+  var REPLY_MAX = 3000;
+  var STATUS_TEXT = { pending: '待开始', ongoing: '进行中', done: '已完成' };
+  var READONLY_MSG = '该约定已完成，记录仅供查看';
+
   var DEGRADE_MSG = '本地数据读取异常，已恢复该部分初始数据';
   var STORAGE_FULL_MSG = '本地存储空间不足，请清理浏览器站点数据后重试';
   var FALLBACK_MATCH_MSG = '没有完全符合所选标签的搭子，已为你随机推荐一位';
@@ -139,12 +155,20 @@
     stats: { focusCount: 0, totalDays: 0, streak: 0, focusDate: '' },
     ui: { currentBuddyId: null, activeCourseId: null },
     selectedTags: [],
+    formPlace: null,
+    formTag: null,
+    v3Mode: null,
+    v3DisplayedCourseId: null,
+    pendingReplies: [],
+    lastTlCounts: {},
     degraded: false
   };
 
   var els = {};
   var currentRoute = null;
   var toastHideId = null;
+  var dialogOpener = null;
+  var windowTickerId = null;
 
   /* ---------------- 日期与统计纯函数 ---------------- */
 
@@ -160,6 +184,50 @@
 
   function todayYMD() {
     return localYMD(new Date());
+  }
+
+  function hms(date) {
+    var d = date instanceof Date ? date : new Date(date);
+    if (isNaN(d.getTime())) return '';
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+
+  function minutesOfDay(date) {
+    return date.getHours() * 60 + date.getMinutes();
+  }
+
+  function fmtDateCN(ymd) {
+    if (typeof ymd !== 'string') return safeText(ymd);
+    var parts = ymd.split('-');
+    if (parts.length < 3) return ymd;
+    var m = parseInt(parts[1], 10);
+    var d = parseInt(parts[2], 10);
+    if (isNaN(m) || isNaN(d)) return ymd;
+    return m + '月' + d + '日';
+  }
+
+  function uid(prefix) {
+    return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function courseWindowLabel(course) {
+    return fmtDateCN(course && course.date) + ' ' + safeText(course && course.startTime) + '–' + safeText(course && course.endTime);
+  }
+
+  // 打卡时间窗：本地日期相等，且当前分钟落在 startTime–endTime 闭区间（含首尾分钟）
+  function isWithinPunchWindow(course, now) {
+    if (!course || typeof course.date !== 'string') return false;
+    var d = now instanceof Date ? now : new Date();
+    if (isNaN(d.getTime())) return false;
+    if (localYMD(d) !== course.date) return false;
+    var sp = String(course.startTime || '').split(':');
+    var ep = String(course.endTime || '').split(':');
+    if (sp.length < 2 || ep.length < 2) return false;
+    var s = parseInt(sp[0], 10) * 60 + parseInt(sp[1], 10);
+    var e = parseInt(ep[0], 10) * 60 + parseInt(ep[1], 10);
+    if (isNaN(s) || isNaN(e)) return false;
+    var m = minutesOfDay(d);
+    return m >= s && m <= e;
   }
 
   // 仅 finish 记录计自习日；同日去重；今天未完成但昨天连续则不断签
@@ -369,6 +437,52 @@
     return buddy.tag.filter(function (t) { return typeof t === 'string' && t.length > 0; });
   }
 
+  function findCourse(id) {
+    if (!id) return null;
+    for (var i = 0; i < state.courses.length; i++) {
+      if (state.courses[i] && state.courses[i].id === id) return state.courses[i];
+    }
+    return null;
+  }
+
+  function ongoingCourses() {
+    return state.courses.filter(function (c) { return c && c.status === 'ongoing'; });
+  }
+
+  function pendingCourses() {
+    return state.courses.filter(function (c) { return c && c.status === 'pending'; });
+  }
+
+  function coursePunches(courseId) {
+    return state.punches.filter(function (p) {
+      return p && p.courseId === courseId;
+    }).slice().sort(function (a, b) {
+      var ta = new Date(a.time).getTime();
+      var tb = new Date(b.time).getTime();
+      if (isNaN(ta) && isNaN(tb)) return 0;
+      if (isNaN(ta)) return 1;
+      if (isNaN(tb)) return -1;
+      return ta - tb;
+    });
+  }
+
+  function lastActorState(courseId, actor) {
+    var recs = coursePunches(courseId).filter(function (p) { return p.actor === actor; });
+    if (!recs.length) return { text: '未开始', dot: 'dot--idle' };
+    var last = recs[recs.length - 1];
+    if (last.type === 'start') return { text: '学习中', dot: 'dot--study' };
+    if (last.type === 'break') return { text: '休息中', dot: 'dot--rest' };
+    return { text: '已完成', dot: 'dot--done' };
+  }
+
+  function punchText(record) {
+    if (!record) return '';
+    if (record.type === 'start') return '我已开始学习';
+    if (record.type === 'break') return '休息一下';
+    if (record.type === 'finish') return '今天完成✅';
+    return '';
+  }
+
   function avatarBg(id) {
     var n = parseInt(String(id).replace(/\D/g, ''), 10) || 0;
     return AVATAR_BG[(n - 1 + AVATAR_BG.length) % AVATAR_BG.length];
@@ -534,6 +648,7 @@
     var saved = writeRoot('uiState', state.ui);
     renderResult({ fallback: picked.fallback });
     syncPoolSelection();
+    renderBuddyBar();
     if (picked.fallback) {
       els.matchHint.textContent = '已为你随机推荐：' + name;
       if (saved) showToast('已为你随机推荐一位搭子');
@@ -551,8 +666,574 @@
     var saved = writeRoot('uiState', state.ui);
     renderResult({ fallback: false });
     syncPoolSelection();
+    renderBuddyBar();
     els.matchHint.textContent = '已选定搭子：' + name;
     if (saved) showToast('已选定搭子：' + name);
+  }
+
+  /* ---------------- V2 自习约定（F2） ---------------- */
+
+  function clearFieldError(fieldId) {
+    var field = document.getElementById(fieldId);
+    if (!field) return;
+    field.classList.remove('has-err');
+    var ctrl = field.querySelector('input, textarea, [role="radiogroup"], .buddy-bar');
+    if (ctrl) ctrl.setAttribute('aria-invalid', 'false');
+  }
+
+  function setFieldError(fieldId, on) {
+    var field = document.getElementById(fieldId);
+    if (!field) return !!on;
+    field.classList.toggle('has-err', !!on);
+    var ctrl = field.querySelector('input, textarea, [role="radiogroup"], .buddy-bar');
+    if (ctrl) ctrl.setAttribute('aria-invalid', on ? 'true' : 'false');
+    return !!on;
+  }
+
+  function clearTimeError() {
+    if (els.errTime) els.errTime.hidden = true;
+    if (els.inStart) {
+      els.inStart.classList.remove('is-invalid');
+      els.inStart.setAttribute('aria-invalid', 'false');
+    }
+    if (els.inEnd) {
+      els.inEnd.classList.remove('is-invalid');
+      els.inEnd.setAttribute('aria-invalid', 'false');
+    }
+  }
+
+  function clearAllFormErrors() {
+    ['f-date', 'f-start', 'f-end', 'f-place', 'f-goal', 'f-tag', 'f-buddy'].forEach(clearFieldError);
+    clearTimeError();
+  }
+
+  function renderPlaceGrid() {
+    if (!els.placeGrid) return;
+    els.placeGrid.innerHTML = PLACES.map(function (place) {
+      var checked = state.formPlace === place;
+      return '<button type="button" class="place-opt" role="radio" aria-checked="' + (checked ? 'true' : 'false') + '" data-place="' + escapeHtml(place) + '">' +
+        escapeHtml(place) +
+        '</button>';
+    }).join('');
+  }
+
+  function renderFormTagChips() {
+    if (!els.formTagChips) return;
+    els.formTagChips.innerHTML = TAGS.map(function (tag) {
+      var checked = state.formTag === tag.value;
+      return '<button type="button" class="chip" role="radio" aria-checked="' + (checked ? 'true' : 'false') + '" data-tag="' + escapeHtml(tag.value) + '">' +
+        ICONS.check +
+        '<span>' + escapeHtml(tag.label) + '</span>' +
+        '</button>';
+    }).join('');
+  }
+
+  function renderBuddyBar() {
+    if (!els.buddyBarName) return;
+    var buddy = findBuddy(state.ui.currentBuddyId);
+    if (buddy) {
+      var name = buddyName(buddy);
+      els.buddyBarAvatar.style.background = avatarBg(buddy.id);
+      els.buddyBarAvatar.textContent = avatarChar(name);
+      els.buddyBarName.textContent = name + ' · ' + (safeText(buddy.place) || '常用地点待定');
+      if (els.buddyBar) els.buddyBar.setAttribute('data-buddy-id', buddy.id);
+    } else {
+      els.buddyBarAvatar.style.background = '#EDEAE0';
+      els.buddyBarAvatar.textContent = '？';
+      els.buddyBarName.textContent = '未选择，请先匹配或点「更换」';
+      if (els.buddyBar) els.buddyBar.removeAttribute('data-buddy-id');
+    }
+  }
+
+  function courseCardHtml(course) {
+    var status = (course.status === 'ongoing' || course.status === 'done') ? course.status : 'pending';
+    var buddy = findBuddy(course.buddyId);
+    var bname = buddy ? buddyName(buddy) : '搭子';
+    var actions = '';
+    var footHint = '';
+    if (status === 'pending') {
+      actions = '<button type="button" class="btn btn--ghost btn--sm" data-act="start" data-id="' + escapeHtml(course.id) + '">开始约定</button>';
+      footHint = '到点后需在约定时间内打卡';
+    } else if (status === 'ongoing') {
+      actions = '<button type="button" class="btn btn--primary btn--sm" data-act="punch" data-id="' + escapeHtml(course.id) + '">去打卡</button>';
+      footHint = '在约定时间内打卡';
+    } else {
+      actions = '<button type="button" class="btn btn--quiet btn--sm" data-act="review" data-id="' + escapeHtml(course.id) + '">查看记录</button>';
+      footHint = '记录只读，不可补打卡';
+    }
+    return '<article class="card course-card" data-course-id="' + escapeHtml(course.id) + '" data-status="' + status + '">' +
+      '<span class="badge badge--' + status + ' course-badge">' + STATUS_TEXT[status] + '</span>' +
+      '<p class="course-goal">' + escapeHtml(safeText(course.goal)) + '</p>' +
+      '<p class="course-meta">' +
+        '<span>' + escapeHtml(fmtDateCN(course.date)) + '</span>' +
+        '<span>' + escapeHtml(safeText(course.startTime)) + '–' + escapeHtml(safeText(course.endTime)) + '</span>' +
+        '<span>' + escapeHtml(safeText(course.place)) + '</span>' +
+      '</p>' +
+      '<div class="tagline" style="margin:0">' +
+        '<span class="mini-tag">' + escapeHtml(safeText(course.tag)) + '</span>' +
+        '<span class="mini-tag mini-tag--buddy">' + escapeHtml(bname) + '</span>' +
+      '</div>' +
+      '<div class="course-foot">' + actions + '<span class="hint">' + footHint + '</span></div>' +
+    '</article>';
+  }
+
+  function renderCourseList() {
+    if (!els.courseList) return;
+    if (els.courseCount) {
+      els.courseCount.textContent = state.courses.length ? '共 ' + state.courses.length + ' 条' : '';
+    }
+    if (!state.courses.length) {
+      els.courseList.innerHTML = '<div class="result-empty">' +
+        '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>' +
+        '<p class="empty-title">还没有自习约定</p>' +
+        '<p class="empty-text">用上面的表单创建第一条约定吧</p>' +
+      '</div>';
+      return;
+    }
+    var sorted = state.courses.slice().sort(function (a, b) {
+      var ca = isFiniteNumber(a && a.createdAt) ? a.createdAt : 0;
+      var cb = isFiniteNumber(b && b.createdAt) ? b.createdAt : 0;
+      return cb - ca;
+    });
+    els.courseList.innerHTML = sorted.map(courseCardHtml).join('');
+  }
+
+  function openBuddyDialog() {
+    if (!els.buddyMask) return;
+    els.buddyList.innerHTML = state.buddies.map(function (buddy) {
+      var name = buddyName(buddy);
+      var selected = state.ui.currentBuddyId === buddy.id;
+      return '<button type="button" class="buddy-opt" data-buddy-id="' + escapeHtml(buddy.id) + '" aria-pressed="' + (selected ? 'true' : 'false') + '">' +
+        '<span class="avatar avatar--sm" style="background:' + avatarBg(buddy.id) + '" aria-hidden="true">' + escapeHtml(avatarChar(name)) + '</span>' +
+        '<span><b>' + escapeHtml(name) + '</b><span class="b-goal">' + escapeHtml(safeText(buddy.aim)) + '</span></span>' +
+      '</button>';
+    }).join('');
+    dialogOpener = document.activeElement;
+    els.buddyMask.hidden = false;
+    if (els.buddyClose) els.buddyClose.focus();
+  }
+
+  function closeBuddyDialog() {
+    if (!els.buddyMask || els.buddyMask.hidden) return;
+    els.buddyMask.hidden = true;
+    var target = (dialogOpener && typeof dialogOpener.focus === 'function') ? dialogOpener : els.changeBuddyBtn;
+    if (target && typeof target.focus === 'function') target.focus();
+    dialogOpener = null;
+  }
+
+  function selectBuddyFromDialog(id) {
+    var buddy = findBuddy(id);
+    if (!buddy) return;
+    state.ui.currentBuddyId = buddy.id;
+    writeRoot('uiState', state.ui);
+    clearFieldError('f-buddy');
+    renderBuddyBar();
+    renderResult({ fallback: false });
+    syncPoolSelection();
+    closeBuddyDialog();
+    showToast('约定搭子已更换为 ' + buddyName(buddy));
+  }
+
+  function submitCourse(event) {
+    if (event) event.preventDefault();
+    var date = els.inDate ? els.inDate.value : '';
+    var start = els.inStart ? els.inStart.value : '';
+    var end = els.inEnd ? els.inEnd.value : '';
+    var goal = els.inGoal ? els.inGoal.value.trim() : '';
+
+    var bad = false;
+    bad = setFieldError('f-date', !date) || bad;
+    bad = setFieldError('f-start', !start) || bad;
+    bad = setFieldError('f-end', !end) || bad;
+    clearTimeError();
+    var timeErr = !!(start && end && end <= start);
+    if (timeErr) {
+      if (els.errTime) els.errTime.hidden = false;
+      if (els.inStart) {
+        els.inStart.classList.add('is-invalid');
+        els.inStart.setAttribute('aria-invalid', 'true');
+      }
+      if (els.inEnd) {
+        els.inEnd.classList.add('is-invalid');
+        els.inEnd.setAttribute('aria-invalid', 'true');
+      }
+      bad = true;
+    }
+    bad = setFieldError('f-goal', goal.length < 2) || bad;
+    bad = setFieldError('f-place', !state.formPlace) || bad;
+    bad = setFieldError('f-tag', !state.formTag) || bad;
+    var buddy = findBuddy(state.ui.currentBuddyId);
+    bad = setFieldError('f-buddy', !buddy) || bad;
+
+    if (bad) {
+      showToast('还有未填好的项，看看红色提示');
+      var firstInvalid = document.querySelector('#courseForm .field.has-err input, #courseForm .field.has-err textarea, #courseForm .field.has-err button');
+      if (firstInvalid) firstInvalid.focus();
+      return;
+    }
+
+    var course = {
+      id: uid('c'),
+      date: date,
+      startTime: start,
+      endTime: end,
+      place: state.formPlace,
+      goal: goal,
+      tag: state.formTag,
+      status: 'pending',
+      buddyId: buddy.id,
+      createdAt: Date.now()
+    };
+    state.courses.unshift(course);
+    if (!writeRoot('selfCourses', state.courses)) {
+      state.courses.shift();
+      return;
+    }
+
+    els.inDate.value = '';
+    els.inStart.value = '';
+    els.inEnd.value = '';
+    els.inGoal.value = '';
+    state.formPlace = null;
+    state.formTag = null;
+    clearAllFormErrors();
+    renderPlaceGrid();
+    renderFormTagChips();
+    renderBuddyBar();
+    renderCourseList();
+    showToast('约定已创建，到点记得来打卡');
+  }
+
+  function startCourseById(id, fromV3) {
+    var course = findCourse(id);
+    if (!course || course.status !== 'pending') return;
+    course.status = 'ongoing';
+    if (!writeRoot('selfCourses', state.courses)) {
+      course.status = 'pending';
+      return;
+    }
+    state.ui.activeCourseId = course.id;
+    writeRoot('uiState', state.ui);
+    if (fromV3) {
+      state.v3Mode = null;
+      renderV3();
+    } else {
+      renderCourseList();
+    }
+    showToast('约定已开始，去打卡吧');
+  }
+
+  /* ---------------- V3 监督打卡（F3） ---------------- */
+
+  function renderStates(cur) {
+    if (!els.v3States) return;
+    var me = lastActorState(cur.id, 'me');
+    var bd = lastActorState(cur.id, 'buddy');
+    var buddy = findBuddy(cur.buddyId);
+    var bname = buddy ? buddyName(buddy) : '搭子';
+    els.v3States.innerHTML = '<div class="state-row">' +
+      '<div class="state-pill"><span class="dot ' + me.dot + '" aria-hidden="true"></span><span>我 · ' + escapeHtml(me.text) + '</span></div>' +
+      '<div class="state-pill"><span class="avatar avatar--sm" style="background:' + (buddy ? avatarBg(buddy.id) : '#EDEAE0') + '" aria-hidden="true">' + escapeHtml(buddy ? avatarChar(bname) : '？') + '</span><span class="dot ' + bd.dot + '" aria-hidden="true"></span><span>' + escapeHtml(bname) + ' · ' + escapeHtml(bd.text) + '</span></div>' +
+    '</div>';
+  }
+
+  function renderPunchArea(cur) {
+    if (!els.v3Punch) return;
+    if (!cur) {
+      els.v3Punch.innerHTML = '';
+      els.v3Punch.removeAttribute('data-course-id');
+      els.v3Punch.removeAttribute('data-in-window');
+      return;
+    }
+    if (cur.status === 'done') {
+      els.v3Punch.innerHTML = '<div class="punch-done-box">这个约定已完成，打卡已收工</div>';
+      els.v3Punch.setAttribute('data-course-id', cur.id);
+      els.v3Punch.setAttribute('data-in-window', 'na');
+      return;
+    }
+    var inWindow = isWithinPunchWindow(cur, new Date());
+    var notice = '';
+    if (!inWindow) {
+      notice = '<div class="punch-notice" role="alert">' +
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v4.5l3 1.8"/></svg>' +
+        '<span>不在约定打卡时间（' + escapeHtml(courseWindowLabel(cur)) + '）内，无法打卡。</span></div>';
+    }
+    var btns = PUNCH_TYPES.map(function (p) {
+      var cls = p.type === 'start' ? 'btn--primary' : (p.type === 'finish' ? 'btn--warm' : 'btn--ghost');
+      return '<button type="button" class="btn ' + cls + ' btn--block btn--lg' + (inWindow ? '' : ' is-blocked') + '" data-punch="' + p.type + '" data-course="' + escapeHtml(cur.id) + '"' + (inWindow ? '' : ' aria-disabled="true"') + '>' +
+        escapeHtml(p.btn) +
+        '</button>';
+    }).join('');
+    els.v3Punch.innerHTML = notice +
+      '<div class="punch-group" role="group" aria-label="快捷打卡">' + btns + '</div>' +
+      (inWindow
+        ? '<p class="punch-hint">点击后立即记录，搭子会在几秒内回应</p>'
+        : '<p class="punch-hint">到点后这里会恢复可打卡；切换/查看约定不受时间窗限制</p>');
+    els.v3Punch.setAttribute('data-course-id', cur.id);
+    els.v3Punch.setAttribute('data-in-window', inWindow ? '1' : '0');
+  }
+
+  function renderTimeline(cur, mode) {
+    if (!els.v3Timeline) return;
+    var recs = coursePunches(cur.id);
+    var pending = state.pendingReplies.filter(function (r) { return r.courseId === cur.id; });
+    if (!recs.length && !pending.length) {
+      state.lastTlCounts[cur.id] = 0;
+      var emptyTitle = (mode === 'readonly' || mode === 'session') ? '这个约定还没有打卡记录' : '时间线还是空的';
+      var emptyHint = (mode === 'readonly' || mode === 'session') ? '完成后记录仅供查看' : '在约定时间窗内点上面的按钮，开始第一条记录';
+      els.v3Timeline.innerHTML = '<div class="card"><p class="card-title">打卡时间线 <span class="hint">按时间升序 · 双方记录</span></p>' +
+        '<div class="tl-empty">' +
+          '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 12h4l2 5 4-10 2 5h4"/></svg>' +
+          '<p>' + emptyTitle + '</p><p class="hint">' + emptyHint + '</p>' +
+        '</div></div>';
+      return;
+    }
+    var hasPrev = Object.prototype.hasOwnProperty.call(state.lastTlCounts, cur.id);
+    var prevCount = hasPrev ? state.lastTlCounts[cur.id] : recs.length;
+    var freshFrom = recs.length > prevCount ? prevCount : recs.length;
+    state.lastTlCounts[cur.id] = recs.length;
+    var items = recs.map(function (p, i) {
+      var isNew = i >= freshFrom ? ' is-new' : '';
+      var d = new Date(p.time);
+      var timeText = hms(d);
+      if (p.actor === 'buddy') {
+        var b = findBuddy(p.buddyId || cur.buddyId);
+        var name = b ? buddyName(b) : '搭子';
+        var replyText = REPLIES[p.type] || punchText(p);
+        return '<li class="tl-item tl-item--buddy' + isNew + '">' +
+          '<span class="avatar avatar--sm" style="background:' + (b ? avatarBg(b.id) : '#EDEAE0') + '" aria-hidden="true">' + escapeHtml(b ? avatarChar(name) : '搭') + '</span>' +
+          '<div class="tl-bubble"><p class="tl-name">' + escapeHtml(name) + '</p><p class="tl-text">' + escapeHtml(replyText) + '</p><p class="tl-time">' + escapeHtml(timeText) + '</p></div>' +
+        '</li>';
+      }
+      return '<li class="tl-item' + isNew + '">' +
+        '<span class="avatar avatar--sm avatar--me" aria-hidden="true">我</span>' +
+        '<div class="tl-bubble"><p class="tl-name">我</p><p class="tl-text">' + escapeHtml(punchText(p)) + '</p><p class="tl-time">' + escapeHtml(timeText) + '</p></div>' +
+      '</li>';
+    }).join('');
+    var pendHtml = pending.map(function (r) {
+      return '<li class="tl-pending" data-pending-key="' + escapeHtml(r.key) + '">' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v4.5l3 1.8"/></svg>' +
+        '<span>搭子回应中…</span></li>';
+    }).join('');
+    els.v3Timeline.innerHTML = '<div class="card"><p class="card-title">打卡时间线 <span class="hint">按时间升序 · 双方记录</span></p>' +
+      '<ul class="tl" id="tlList">' + items + pendHtml + '</ul></div>';
+    var tl = document.getElementById('tlList');
+    if (tl) tl.scrollTop = tl.scrollHeight;
+  }
+
+  function renderV3() {
+    if (!els.v3Summary) return;
+    var ongoing = ongoingCourses();
+    var mode = state.v3Mode;
+    var effectiveMode = 'empty';
+    var cur = null;
+
+    if (mode && mode.mode === 'readonly') {
+      var rc = findCourse(mode.courseId);
+      if (rc && rc.status === 'done') {
+        cur = rc;
+        effectiveMode = 'readonly';
+      } else {
+        state.v3Mode = null;
+      }
+    } else if (mode && mode.mode === 'session') {
+      var sc = findCourse(mode.courseId);
+      if (sc && sc.status === 'done') {
+        cur = sc;
+        effectiveMode = 'session';
+      } else {
+        state.v3Mode = null;
+      }
+    }
+
+    if (effectiveMode === 'empty') {
+      if (ongoing.length) {
+        var activeId = state.ui.activeCourseId;
+        var validActive = activeId && ongoing.some(function (c) { return c.id === activeId; });
+        if (!validActive) activeId = ongoing[0].id;
+        if (state.ui.activeCourseId !== activeId) {
+          state.ui.activeCourseId = activeId;
+          writeRootSilent('uiState', state.ui);
+        }
+        cur = findCourse(activeId);
+        effectiveMode = cur ? 'ongoing' : 'empty';
+      } else if (state.ui.activeCourseId !== null) {
+        state.ui.activeCourseId = null;
+        writeRootSilent('uiState', state.ui);
+      }
+    }
+
+    state.v3DisplayedCourseId = cur ? cur.id : null;
+    els.readonlyBanner.hidden = effectiveMode !== 'readonly';
+
+    // 选择条
+    if (effectiveMode === 'readonly' && cur) {
+      els.selectorHint.hidden = true;
+      var rg = safeText(cur.goal);
+      var rShort = rg.length > 10 ? rg.slice(0, 10) + '…' : rg;
+      els.courseSelector.innerHTML = '<span class="chip chip--static">' + ICONS.check + '<span>只读 · ' + escapeHtml(rShort || '已完成约定') + '</span></span>';
+    } else if (effectiveMode === 'session' && cur) {
+      els.selectorHint.hidden = true;
+      var sg = safeText(cur.goal);
+      var sShort = sg.length > 10 ? sg.slice(0, 10) + '…' : sg;
+      els.courseSelector.innerHTML = '<span class="chip chip--static">' + ICONS.check + '<span>已完成 · ' + escapeHtml(sShort || '约定') + '</span></span>';
+    } else if (effectiveMode === 'ongoing' && ongoing.length >= 1) {
+      els.selectorHint.hidden = false;
+      els.courseSelector.innerHTML = ongoing.map(function (c) {
+        var pressed = cur && c.id === cur.id;
+        var g = safeText(c.goal);
+        var shortG = g.length > 10 ? g.slice(0, 10) + '…' : g;
+        return '<button type="button" class="chip" data-course-id="' + escapeHtml(c.id) + '" aria-pressed="' + (pressed ? 'true' : 'false') + '">' +
+          ICONS.check + '<span>' + escapeHtml(shortG || '约定') + ' · ' + escapeHtml(safeText(c.startTime)) + '</span>' +
+        '</button>';
+      }).join('');
+    } else {
+      els.selectorHint.hidden = true;
+      els.courseSelector.innerHTML = '';
+    }
+
+    // 摘要
+    if (cur) {
+      var buddy = findBuddy(cur.buddyId);
+      var bname = buddy ? buddyName(buddy) : '搭子';
+      var status = (cur.status === 'ongoing' || cur.status === 'done') ? cur.status : 'pending';
+      var backBtn = effectiveMode === 'readonly'
+        ? '<button type="button" class="btn btn--quiet btn--sm readonly-back" data-action="back-courses">返回我的约定</button>'
+        : '';
+      els.v3Summary.innerHTML = '<div class="card">' +
+        '<p class="card-title">约定摘要 <span class="badge badge--' + status + '" style="margin-left:auto">' + STATUS_TEXT[status] + '</span></p>' +
+        '<dl class="summary-row">' +
+          '<dt>目标</dt><dd>' + escapeHtml(safeText(cur.goal)) + '</dd>' +
+          '<dt>时间</dt><dd>' + escapeHtml(fmtDateCN(cur.date)) + ' ' + escapeHtml(safeText(cur.startTime)) + '–' + escapeHtml(safeText(cur.endTime)) + '</dd>' +
+          '<dt>地点</dt><dd>' + escapeHtml(safeText(cur.place)) + '</dd>' +
+          '<dt>搭子</dt><dd class="summary-buddy"><span class="avatar avatar--sm" style="background:' + (buddy ? avatarBg(buddy.id) : '#EDEAE0') + '" aria-hidden="true">' + escapeHtml(buddy ? avatarChar(bname) : '？') + '</span><span>' + escapeHtml(bname) + '</span></dd>' +
+        '</dl>' + backBtn +
+      '</div>';
+    } else {
+      els.v3Summary.innerHTML = '';
+    }
+
+    // 空状态
+    if (effectiveMode === 'empty') {
+      var pend = pendingCourses();
+      var pendHtml = '';
+      pend.slice(0, 3).forEach(function (c) {
+        var g = safeText(c.goal);
+        var shortG = g.length > 12 ? g.slice(0, 12) + '…' : g;
+        pendHtml += '<button type="button" class="btn btn--ghost btn--sm" data-start-pending="' + escapeHtml(c.id) + '">开始约定：' + escapeHtml(shortG || '约定') + '</button>';
+      });
+      els.v3Empty.innerHTML = '<div class="card empty-hero">' +
+        ICONS.book +
+        '<p>当前没有进行中的约定<br><span class="hint">去创建一条约定，到点就能开始打卡。</span></p>' +
+        '<button type="button" class="btn btn--primary" data-action="go-create">去创建约定</button>' +
+        (pendHtml ? '<div class="pending-quick">' + pendHtml + '</div>' : '') +
+      '</div>';
+    } else {
+      els.v3Empty.innerHTML = '';
+    }
+
+    if (cur) {
+      renderStates(cur);
+      renderPunchArea(cur);
+      renderTimeline(cur, effectiveMode);
+    } else {
+      els.v3States.innerHTML = '';
+      renderPunchArea(null);
+      els.v3Timeline.innerHTML = '';
+    }
+  }
+
+  function doPunch(course, type, now) {
+    if (!course || course.status !== 'ongoing') return;
+    if (type !== 'start' && type !== 'break' && type !== 'finish') return;
+    if (!isWithinPunchWindow(course, now)) return;
+
+    var meRec = {
+      id: uid('p'),
+      time: now.toISOString(),
+      type: type,
+      lesson: course.goal,
+      courseId: course.id,
+      actor: 'me'
+    };
+    state.punches.push(meRec);
+    if (!writeRoot('punchRecords', state.punches)) {
+      state.punches.pop();
+      return;
+    }
+
+    if (type === 'finish') {
+      course.status = 'done';
+      writeRoot('selfCourses', state.courses);
+      var days = recomputeDays(state.punches);
+      state.stats.totalDays = days.totalDays;
+      state.stats.streak = days.streak;
+      writeRoot('stats', state.stats);
+      var other = null;
+      for (var i = 0; i < state.courses.length; i++) {
+        if (state.courses[i] && state.courses[i].status === 'ongoing' && state.courses[i].id !== course.id) {
+          other = state.courses[i];
+          break;
+        }
+      }
+      state.ui.activeCourseId = other ? other.id : null;
+      writeRoot('uiState', state.ui);
+      state.v3Mode = { mode: 'session', courseId: course.id };
+    }
+
+    var pendingEntry = { key: uid('r'), courseId: course.id, type: type };
+    state.pendingReplies.push(pendingEntry);
+    var delay = REPLY_MIN + Math.floor(Math.random() * (REPLY_MAX - REPLY_MIN + 1));
+    var buddyIdSnapshot = course.buddyId;
+    var lessonSnapshot = course.goal;
+    var courseIdSnapshot = course.id;
+
+    setTimeout(function () {
+      var idx = -1;
+      for (var j = 0; j < state.pendingReplies.length; j++) {
+        if (state.pendingReplies[j].key === pendingEntry.key) { idx = j; break; }
+      }
+      if (idx !== -1) state.pendingReplies.splice(idx, 1);
+      var reply = {
+        id: uid('p'),
+        time: new Date().toISOString(),
+        type: type,
+        lesson: lessonSnapshot,
+        courseId: courseIdSnapshot,
+        actor: 'buddy',
+        buddyId: buddyIdSnapshot
+      };
+      state.punches.push(reply);
+      writeRoot('punchRecords', state.punches);
+      if (currentRoute === 'checkin' && state.v3DisplayedCourseId === courseIdSnapshot) {
+        renderV3();
+      }
+    }, delay);
+
+    renderV3();
+    showToast('已记录');
+  }
+
+  function refreshV3Window() {
+    if (currentRoute !== 'checkin') return;
+    if (!els.v3Punch) return;
+    var courseId = els.v3Punch.getAttribute('data-course-id');
+    if (!courseId) return;
+    var course = findCourse(courseId);
+    if (!course || course.status !== 'ongoing') return;
+    var inWindow = isWithinPunchWindow(course, new Date());
+    var was = els.v3Punch.getAttribute('data-in-window') === '1';
+    if (inWindow !== was) {
+      renderPunchArea(course);
+    }
+  }
+
+  function startWindowTicker() {
+    if (windowTickerId) return;
+    windowTickerId = setInterval(refreshV3Window, 10000);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) refreshV3Window();
+    });
   }
 
   /* ---------------- 事件绑定（一次性委托绑定） ---------------- */
@@ -585,6 +1266,118 @@
       var btn = closestEl(event.target, '[data-action="go-courses"]');
       if (!btn || !els.matchResult.contains(btn)) return;
       navigate('courses');
+    });
+
+    // V2 表单与列表
+    els.courseForm.addEventListener('submit', submitCourse);
+    els.inDate.addEventListener('input', function () { clearFieldError('f-date'); });
+    els.inStart.addEventListener('input', function () { clearFieldError('f-start'); clearTimeError(); });
+    els.inEnd.addEventListener('input', function () { clearFieldError('f-end'); clearTimeError(); });
+    els.inGoal.addEventListener('input', function () { clearFieldError('f-goal'); });
+
+    els.placeGrid.addEventListener('click', function (event) {
+      var btn = closestEl(event.target, '.place-opt');
+      if (!btn || !els.placeGrid.contains(btn)) return;
+      var place = btn.getAttribute('data-place');
+      if (!place) return;
+      state.formPlace = place;
+      clearFieldError('f-place');
+      renderPlaceGrid();
+    });
+
+    els.formTagChips.addEventListener('click', function (event) {
+      var btn = closestEl(event.target, '.chip');
+      if (!btn || !els.formTagChips.contains(btn)) return;
+      var value = btn.getAttribute('data-tag');
+      if (!value) return;
+      state.formTag = value;
+      clearFieldError('f-tag');
+      renderFormTagChips();
+    });
+
+    els.changeBuddyBtn.addEventListener('click', openBuddyDialog);
+    els.buddyClose.addEventListener('click', closeBuddyDialog);
+    els.buddyMask.addEventListener('click', function (event) {
+      if (event.target === els.buddyMask) closeBuddyDialog();
+    });
+    els.buddyList.addEventListener('click', function (event) {
+      var btn = closestEl(event.target, '.buddy-opt');
+      if (!btn || !els.buddyList.contains(btn)) return;
+      selectBuddyFromDialog(btn.getAttribute('data-buddy-id'));
+    });
+
+    els.courseList.addEventListener('click', function (event) {
+      var btn = closestEl(event.target, '[data-act]');
+      if (!btn || !els.courseList.contains(btn)) return;
+      var id = btn.getAttribute('data-id');
+      var act = btn.getAttribute('data-act');
+      var course = findCourse(id);
+      if (!course) return;
+      if (act === 'start') {
+        startCourseById(id, false);
+      } else if (act === 'punch') {
+        state.ui.activeCourseId = id;
+        writeRoot('uiState', state.ui);
+        state.v3Mode = null;
+        navigate('checkin');
+      } else if (act === 'review') {
+        state.v3Mode = { mode: 'readonly', courseId: id };
+        navigate('checkin', { preserveV3Mode: true });
+      }
+    });
+
+    // V3 交互
+    els.courseSelector.addEventListener('click', function (event) {
+      var chip = closestEl(event.target, '[data-course-id]');
+      if (!chip || !els.courseSelector.contains(chip)) return;
+      var id = chip.getAttribute('data-course-id');
+      var course = findCourse(id);
+      if (!course || course.status !== 'ongoing') return;
+      state.ui.activeCourseId = id;
+      writeRoot('uiState', state.ui);
+      state.v3Mode = null;
+      renderV3();
+      var g = safeText(course.goal);
+      var shortG = g.length > 10 ? g.slice(0, 10) + '…' : g;
+      showToast('已切换到「' + (shortG || '约定') + '」');
+    });
+
+    els.v3Summary.addEventListener('click', function (event) {
+      var btn = closestEl(event.target, '[data-action="back-courses"]');
+      if (!btn || !els.v3Summary.contains(btn)) return;
+      navigate('courses');
+    });
+
+    els.v3Empty.addEventListener('click', function (event) {
+      var go = closestEl(event.target, '[data-action="go-create"]');
+      if (go && els.v3Empty.contains(go)) {
+        navigate('courses');
+        return;
+      }
+      var sp = closestEl(event.target, '[data-start-pending]');
+      if (sp && els.v3Empty.contains(sp)) {
+        startCourseById(sp.getAttribute('data-start-pending'), true);
+      }
+    });
+
+    els.v3Punch.addEventListener('click', function (event) {
+      var btn = closestEl(event.target, '[data-punch]');
+      if (!btn || !els.v3Punch.contains(btn)) return;
+      var course = findCourse(btn.getAttribute('data-course'));
+      if (!course || course.status !== 'ongoing') return;
+      var now = new Date();
+      if (!isWithinPunchWindow(course, now)) {
+        showToast('不在约定打卡时间（' + courseWindowLabel(course) + '）内，无法打卡。');
+        return;
+      }
+      doPunch(course, btn.getAttribute('data-punch'), now);
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && els.buddyMask && !els.buddyMask.hidden) {
+        event.preventDefault();
+        closeBuddyDialog();
+      }
     });
 
     els.tabbar.addEventListener('click', function (event) {
@@ -646,15 +1439,28 @@
         tab.tabIndex = active ? 0 : -1;
       }
     });
+    try { window.scrollTo(0, 0); } catch (e) { /* 忽略无法滚动的环境 */ }
+    if (route === 'courses') {
+      renderBuddyBar();
+      renderCourseList();
+    } else if (route === 'checkin') {
+      renderV3();
+    } else if (route === 'match') {
+      syncPoolSelection();
+    }
   }
 
-  function navigate(route) {
+  function navigate(route, opts) {
     if (!ROUTES[route]) route = DEFAULT_ROUTE;
+    var preserve = opts && opts.preserveV3Mode;
+    if (!preserve) state.v3Mode = null;
     var targetHash = ROUTES[route].hash;
+    var same = currentRoute === route;
     if (window.location.hash !== targetHash) {
       window.location.hash = targetHash;
     }
     renderRoute(route);
+    if (same && route === 'checkin') renderV3();
   }
 
   function handleHashChange() {
@@ -667,6 +1473,8 @@
         /* 忽略无法改写历史的场景，当前视图仍按默认路由渲染 */
       }
     }
+    if (route === currentRoute) return;
+    state.v3Mode = null;
     renderRoute(route);
   }
 
@@ -695,7 +1503,33 @@
       matchResult: document.getElementById('matchResult'),
       poolRow: document.getElementById('poolRow'),
       tabbar: document.querySelector('.tabbar'),
-      toast: document.getElementById('toast')
+      toast: document.getElementById('toast'),
+      courseForm: document.getElementById('courseForm'),
+      inDate: document.getElementById('inDate'),
+      inStart: document.getElementById('inStart'),
+      inEnd: document.getElementById('inEnd'),
+      inGoal: document.getElementById('inGoal'),
+      placeGrid: document.getElementById('placeGrid'),
+      formTagChips: document.getElementById('formTagChips'),
+      buddyBar: document.getElementById('buddyBar'),
+      buddyBarAvatar: document.getElementById('buddyBarAvatar'),
+      buddyBarName: document.getElementById('buddyBarName'),
+      changeBuddyBtn: document.getElementById('changeBuddyBtn'),
+      courseCount: document.getElementById('courseCount'),
+      courseList: document.getElementById('courseList'),
+      errTime: document.getElementById('err-time'),
+      readonlyBanner: document.getElementById('readonlyBanner'),
+      selectorHint: document.getElementById('selectorHint'),
+      courseSelector: document.getElementById('courseSelector'),
+      v3Summary: document.getElementById('v3Summary'),
+      v3Empty: document.getElementById('v3Empty'),
+      v3States: document.getElementById('v3States'),
+      v3Punch: document.getElementById('v3Punch'),
+      v3Timeline: document.getElementById('v3Timeline'),
+      buddyMask: document.getElementById('buddyMask'),
+      buddyDialog: document.getElementById('buddyDialog'),
+      buddyClose: document.getElementById('buddyClose'),
+      buddyList: document.getElementById('buddyList')
     };
   }
 
@@ -710,6 +1544,10 @@
     renderTagChips();
     renderPool();
     renderResult({ fallback: false });
+    renderPlaceGrid();
+    renderFormTagChips();
+    renderBuddyBar();
+    renderCourseList();
 
     if (state.ui.currentBuddyId) {
       var restored = findBuddy(state.ui.currentBuddyId);
@@ -720,12 +1558,14 @@
 
     bindEvents();
     initRouting();
+    startWindowTicker();
   }
 
-  // 纯函数挂到命名空间，便于自动化核对统计重算口径（非产品功能入口）
+  // 纯函数挂到命名空间，便于自动化核对统计重算与时间窗口径（非产品功能入口）
   window.SelfBuddy = {
     STORAGE_KEYS: STORAGE_KEYS.slice(),
-    recomputeDays: recomputeDays
+    recomputeDays: recomputeDays,
+    isWithinPunchWindow: isWithinPunchWindow
   };
 
   if (document.readyState === 'loading') {

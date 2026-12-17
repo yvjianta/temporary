@@ -52,24 +52,92 @@
       </div>
     </section>
 
-    <!-- ============ V2 自习约定（占位） ============ -->
+    <!-- ============ V2 自习约定 ============ -->
     <section class="view" id="view-v2" role="tabpanel" aria-labelledby="tab-v2" tabindex="-1" hidden>
       <h2 class="view-title">自习约定 <span class="sub">约一个时段，安静同自习</span></h2>
-      <div class="placeholder">
-        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>
-        <p class="placeholder-title">自习约定功能准备中</p>
-        <p class="placeholder-text">新建约定与我的约定列表将在下一阶段接入，当前可先在匹配台选定合拍的搭子。</p>
+
+      <div class="card">
+        <p class="card-title">新建约定</p>
+        <form id="courseForm" novalidate>
+          <div class="field" id="f-date">
+            <label for="inDate">自习日期<span class="req" aria-hidden="true">*</span></label>
+            <input class="input" type="date" id="inDate" required aria-describedby="err-date">
+            <p class="err" id="err-date" aria-live="polite">请选择自习日期</p>
+          </div>
+          <div class="grid-2">
+            <div class="field" id="f-start">
+              <label for="inStart">开始时间<span class="req" aria-hidden="true">*</span></label>
+              <input class="input" type="time" id="inStart" required aria-describedby="err-start err-time">
+              <p class="err" id="err-start" aria-live="polite">请选择开始时间</p>
+            </div>
+            <div class="field" id="f-end">
+              <label for="inEnd">结束时间<span class="req" aria-hidden="true">*</span></label>
+              <input class="input" type="time" id="inEnd" required aria-describedby="err-end err-time">
+              <p class="err" id="err-end" aria-live="polite">请选择结束时间</p>
+            </div>
+          </div>
+          <p class="err err--standalone" id="err-time" aria-live="polite" hidden>结束时间需要晚于开始时间</p>
+          <div class="field" id="f-place">
+            <label id="lbPlace">自习地点<span class="req" aria-hidden="true">*</span></label>
+            <div class="place-grid" id="placeGrid" role="radiogroup" aria-labelledby="lbPlace" aria-describedby="err-place"></div>
+            <p class="err" id="err-place" aria-live="polite">请选择自习地点</p>
+          </div>
+          <div class="field" id="f-goal">
+            <label for="inGoal">自习目标<span class="req" aria-hidden="true">*</span></label>
+            <textarea class="textarea" id="inGoal" placeholder="写清楚今天要完成什么，例如：完成高数第三章习题 20 道并订正" aria-describedby="err-goal"></textarea>
+            <p class="err" id="err-goal" aria-live="polite">请写清楚今天要完成什么（至少 2 个字）</p>
+          </div>
+          <div class="field" id="f-tag">
+            <label id="lbTag">共同标签<span class="req" aria-hidden="true">*</span> <span class="hint" style="font-weight:400">单选 · 左右滑动</span></label>
+            <div class="chips-scroll" id="formTagChips" role="radiogroup" aria-labelledby="lbTag" aria-describedby="err-tag"></div>
+            <p class="err" id="err-tag" aria-live="polite">请选择一个共同标签</p>
+          </div>
+          <div class="field" id="f-buddy">
+            <label id="lbBuddy">约定搭子<span class="req" aria-hidden="true">*</span></label>
+            <div class="buddy-bar" id="buddyBar" role="group" aria-labelledby="lbBuddy" aria-describedby="err-buddy">
+              <span class="avatar avatar--sm" id="buddyBarAvatar" aria-hidden="true"></span>
+              <span class="b-name" id="buddyBarName">未选择，请先匹配或点「更换」</span>
+              <button type="button" class="btn btn--quiet btn--sm" id="changeBuddyBtn">更换</button>
+            </div>
+            <p class="err" id="err-buddy" aria-live="polite">请先选择或匹配一位搭子</p>
+          </div>
+          <button type="submit" class="btn btn--primary btn--block btn--lg">创建约定</button>
+        </form>
+      </div>
+
+      <div class="list-block">
+        <p class="card-title">我的约定 <span class="hint" id="courseCount"></span></p>
+        <div id="courseList"></div>
       </div>
     </section>
 
-    <!-- ============ V3 监督打卡（占位） ============ -->
+    <!-- ============ V3 监督打卡 ============ -->
     <section class="view" id="view-v3" role="tabpanel" aria-labelledby="tab-v3" tabindex="-1" hidden>
       <h2 class="view-title">监督打卡 <span class="sub">在约定时间里，互相看见</span></h2>
-      <div class="placeholder">
-        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>
-        <p class="placeholder-title">监督打卡功能准备中</p>
-        <p class="placeholder-text">约定切换、打卡时间线与搭子回应将在下一阶段接入。</p>
+
+      <div class="banner banner--warn" id="readonlyBanner" role="status" hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>
+        <span>该约定已完成，记录仅供查看</span>
       </div>
+
+      <div id="v3SelectorWrap">
+        <p class="selector-hint" id="selectorHint" hidden>进行中的约定 · 点 chip 切换（切换不受打卡时间窗限制）</p>
+        <div class="chips-scroll selector-row" id="courseSelector" role="group" aria-label="进行中的约定切换"></div>
+      </div>
+
+      <div id="v3Summary"></div>
+
+      <!-- 番茄钟占位：F4 计时器留待下一阶段，不写计时业务 -->
+      <div class="placeholder placeholder--timer" id="timerPlaceholder">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>
+        <p class="placeholder-title">专注计时器准备中</p>
+        <p class="placeholder-text">25 分钟专注 + 5 分钟休息的番茄钟将在下一阶段接入，本轮先专注约定与打卡。</p>
+      </div>
+
+      <div id="v3Empty"></div>
+      <div id="v3States"></div>
+      <div id="v3Punch"></div>
+      <div id="v3Timeline"></div>
     </section>
 
     <!-- ============ V4 我的数据（占位） ============ -->
@@ -105,6 +173,18 @@
       </button>
     </div>
   </nav>
+
+  <!-- 更换搭子对话框 -->
+  <div class="dialog-mask" id="buddyMask" hidden>
+    <div class="dialog" id="buddyDialog" role="dialog" aria-modal="true" aria-labelledby="buddyTitle">
+      <h2 id="buddyTitle">选择约定搭子
+        <button type="button" class="close" id="buddyClose" aria-label="关闭选择搭子">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </h2>
+      <div class="buddy-list" id="buddyList"></div>
+    </div>
+  </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
