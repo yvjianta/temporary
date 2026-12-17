@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>自习搭子</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+
+  <header class="app-header">
+    <div class="brand">
+      <span class="brand-logo" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5c-1.8-1.4-4.4-1.6-7-.8V19c2.6-.8 5.2-.6 7 .8 1.8-1.4 4.4-1.6 7-.8V4.2c-2.6-.8-5.2-.6-7 .8z"/><path d="M12 5v14.8"/></svg>
+      </span>
+      <div>
+        <h1>自习搭子</h1>
+        <p>找个搭子，安静把书读完</p>
+      </div>
+    </div>
+  </header>
+
+  <!-- 本地数据降级提示条 -->
+  <div class="banner banner--warn" id="degradeBanner" role="alert" hidden>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>
+    <span>本地数据读取异常，已恢复该部分初始数据</span>
+  </div>
+
+  <main id="main">
+
+    <!-- ============ V1 匹配台 ============ -->
+    <section class="view" id="view-v1" role="tabpanel" aria-labelledby="tab-v1" tabindex="-1">
+      <h2 class="view-title">匹配台 <span class="sub">选标签，找一位合拍的搭子</span></h2>
+
+      <div class="card">
+        <p class="card-title">共同标签 <span class="hint">可多选，也可以不选</span></p>
+        <div class="chips-wrap" id="tagChips" role="group" aria-label="共同标签多选"></div>
+        <button type="button" class="btn btn--primary btn--block btn--lg match-btn" id="matchBtn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><circle cx="15.5" cy="15" r="4.5"/><path d="m13 13 4 4"/></svg>
+          一键匹配
+        </button>
+        <p class="hint match-hint" id="matchHint" aria-live="polite"></p>
+      </div>
+
+      <div id="matchResult" class="match-result" aria-live="polite"></div>
+
+      <div class="card">
+        <p class="card-title">推荐搭子池 <span class="hint">左右滑动查看 · 点卡片直接选定</span></p>
+        <div class="pool" id="poolRow" role="group" aria-label="推荐搭子池，可横向滑动"></div>
+      </div>
+    </section>
+
+    <!-- ============ V2 自习约定（占位） ============ -->
+    <section class="view" id="view-v2" role="tabpanel" aria-labelledby="tab-v2" tabindex="-1" hidden>
+      <h2 class="view-title">自习约定 <span class="sub">约一个时段，安静同自习</span></h2>
+      <div class="placeholder">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>
+        <p class="placeholder-title">自习约定功能准备中</p>
+        <p class="placeholder-text">新建约定与我的约定列表将在下一阶段接入，当前可先在匹配台选定合拍的搭子。</p>
+      </div>
+    </section>
+
+    <!-- ============ V3 监督打卡（占位） ============ -->
+    <section class="view" id="view-v3" role="tabpanel" aria-labelledby="tab-v3" tabindex="-1" hidden>
+      <h2 class="view-title">监督打卡 <span class="sub">在约定时间里，互相看见</span></h2>
+      <div class="placeholder">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>
+        <p class="placeholder-title">监督打卡功能准备中</p>
+        <p class="placeholder-text">约定切换、打卡时间线与搭子回应将在下一阶段接入。</p>
+      </div>
+    </section>
+
+    <!-- ============ V4 我的数据（占位） ============ -->
+    <section class="view" id="view-v4" role="tabpanel" aria-labelledby="tab-v4" tabindex="-1" hidden>
+      <h2 class="view-title">我的数据 <span class="sub">慢慢积累，都会算数</span></h2>
+      <div class="placeholder">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 20h16"/><rect x="6" y="11" width="3.4" height="6" rx="1"/><rect x="10.8" y="7" width="3.4" height="10" rx="1"/><rect x="15.6" y="13" width="3.4" height="4" rx="1"/></svg>
+        <p class="placeholder-title">我的数据功能准备中</p>
+        <p class="placeholder-text">今日专注、累计天数与近 7 日图表将在下一阶段接入。</p>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 底部导航（文案逐字） -->
+  <nav class="tabbar" aria-label="主导航">
+    <div class="tabbar-inner" role="tablist" aria-label="视图切换">
+      <button class="tab" id="tab-v1" role="tab" aria-selected="true" aria-controls="view-v1" data-route="match" tabindex="0">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><circle cx="15.5" cy="15" r="4.5"/><path d="m13 13 4 4"/></svg>
+        匹配台
+      </button>
+      <button class="tab" id="tab-v2" role="tab" aria-selected="false" aria-controls="view-v2" data-route="courses" tabindex="-1">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>
+        自习约定
+      </button>
+      <button class="tab" id="tab-v3" role="tab" aria-selected="false" aria-controls="view-v3" data-route="checkin" tabindex="-1">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>
+        监督打卡
+      </button>
+      <button class="tab" id="tab-v4" role="tab" aria-selected="false" aria-controls="view-v4" data-route="data" tabindex="-1">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 20h16"/><rect x="6" y="11" width="3.4" height="6" rx="1"/><rect x="10.8" y="7" width="3.4" height="10" rx="1"/><rect x="15.6" y="13" width="3.4" height="4" rx="1"/></svg>
+        我的数据
+      </button>
+    </div>
+  </nav>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>
