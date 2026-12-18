@@ -59,7 +59,7 @@
 2. 双击 `app/index.html`，或右键选择用 Chrome / Edge 等现代浏览器打开。
 3. 地址栏会显示类似 `file:///.../app/index.html`，无需安装任何依赖、无需构建、无需登录、无需联网即可使用全部功能。
 
-> 应用使用经典 `<script>` 与相对路径引用 `styles.css`、`app.js`（不使用 ES Module、fetch 本地 JSON 或 CDN），因此 `file://` 协议下功能完整。G6 QA 已实测 `file://` 直开与 `http://localhost:8097` 本地静态服务器两种方式均可正常渲染 4 个 Tab，且 Console 无错误。
+> 应用使用经典 `<script>` 与相对路径引用 `styles.css`、`app.js`（不使用 ES Module、fetch 本地 JSON 或 CDN），因此 `file://` 协议下功能完整。G6 QA 已实测 `file://` 直开与 `http://localhost:8097` 本地静态服务器两种方式均可正常渲染 4 个 Tab，且应用代码零错误（G6 harness 记录 `consoleErrors=[]`）。
 
 ### 方式二：本地静态服务器（可选）
 
@@ -199,8 +199,8 @@ python3 -m http.server 8097
 ## 9. 在线地址与发布状态
 
 - **代码仓库**：<https://github.com/yvjianta/temporary>
-- **推送与合并状态（2026-12-18 更新）**：G7 文档已通过 **PR #1**（<https://github.com/yvjianta/temporary/pull/1>）合并至远端 `main`——远端 `main = 58532a76c3ab98b730b7a2aaa3bc5e3c7c304259`（rebase 合并，提交 SHA 因 rebase 与发布分支 `trae/g7-release = afcce4d` 不同，但两者树完全一致，tree hash 均为 `a98264a651290d2cff36db9920ded7f2cdbd07d1`，仓库内容与 `app/` 三文件逐字节相同）；`trae/g7-release` 分支亦已推送至远端（`afcce4d`）。全程未强推、未改写远端历史。
-- **GitHub Pages 在线体验地址：<https://yvjianta.github.io/temporary/app/>**（基于 `main@58532a7` 构建，`status=built`，构建约 48 秒）。入口页、`styles.css`、`app.js` 均返回 200；QA 已从该 HTTPS 子路径完整走通「匹配 → 创建约定 → 打卡 → 计时 → 统计」闭环，5 个存储键写入与刷新不重复计数 PASS，跨域请求 0、资源加载失败 0。**已知偏差**：浏览器自动请求 `/favicon.ico` 返回 404——这是仓库未放置 favicon 时浏览器的默认行为，非应用代码问题、不影响任何功能，已记为已知偏差接受。本地体验仍可按第 2 节直接打开 `app/index.html`。
+- **推送与合并状态（2026-12-18 更新）**：G7 文档通过 **PR #1**（<https://github.com/yvjianta/temporary/pull/1>）以 rebase 方式合并，远端 `main` 先到 `58532a76c3ab98b730b7a2aaa3bc5e3c7c304259`；docs 收尾提交快进推送后 `main = f4dc722d8be9475fa627534634cdbbd3aca5e76c`（`58532a7..f4dc722` 只改 `README.md` 与 `docs/项目说明.md`，`app/` 零 diff）。本次（`file://` 与 Pages 措辞修订）为 **docs-only 提交**，最终 `main` 以仓库最新 commit 为准。`trae/g7-release = afcce4d` 保留原始历史（提交 SHA 因 rebase 与 main 不同，但树一致：PR #1 合并时 tree hash `a98264a651290d2cff36db9920ded7f2cdbd07d1`，`app/` 三文件逐字节相同）。全程未强推、未改写远端历史。
+- **GitHub Pages 在线体验地址：<https://yvjianta.github.io/temporary/app/>**（发布状态：**已发布**、构建成功 `status=built`）。入口页、`styles.css`、`app.js` 均返回 200；QA 已从该 HTTPS 子路径完整走通「匹配 → 创建约定 → 打卡 → 计时 → 统计」闭环，5 个存储键写入与刷新不重复计数 PASS，跨域请求 0、资源加载失败 0。Console 口径如实说明：`file://` 本地打开无应用代码错误；GitHub Pages 环境下**应用代码零错误，存在 1 条浏览器级 `favicon.ico` 404 已知偏差**——浏览器自动请求 `/favicon.ico` 返回 404，是仓库未放置 favicon 时浏览器的默认行为，非应用代码问题、不影响任何功能，已记为已知偏差接受。本地体验仍可按第 2 节直接打开 `app/index.html`。
 - **演示视频状态（2026-12-18 更新）**：G7 正式演示录屏已生成并经核验——`demo-3min.webm`，VP9/WebM、1280×800、时长 2 分 56 秒（175.96 秒，符合官方 1–5 分钟要求）、约 9.2 MB、无音频轨、一镜到底无剪辑/拼接/变速、无 DevTools/演示面板，基于发布候选 `0696502` 以 `file://` 直开录制，sha256 `78dd042cd00263f42840560000de11bca0f958b9237da45f34a5ce60aac8d90f`（`78dd042c…8d90f`）。**正式录屏 2:56 已生成、待上传/配音，不随仓库分发**：它不属于 `app/` 运行时文件、也不在本仓库内，只存放于团队共享的 G7 视觉归档；截至本文更新时**尚未上传至视频平台，因此没有在线视频链接**。同处的 59.4 秒短版 `demo.webm` **不符合官方 1–5 分钟时长要求，仅作备份，不能作为正式演示视频**。
 - 剩余待办（演示视频上传/配音、作品帖发布等）登记于团队 G7 交付材料《G7-待确认.md》（不随本仓库分发）。
 
