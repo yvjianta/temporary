@@ -350,20 +350,191 @@ main{
 }
 .avatar--lg{width:56px;height:56px;font-size:var(--fs-18)}
 
-/* ---------- 占位视图（F2/F3/F4/F5 下一阶段接入） ---------- */
-.placeholder{
-  border:1.5px dashed #D6D0BD;
-  border-radius:var(--r-card);
-  background:var(--bg-card-2);
-  padding:var(--sp-6) var(--sp-4);
+/* ---------- V3 番茄钟常驻卡片（F4） ---------- */
+.timer-card{
+  background:linear-gradient(180deg,#FFFFFF 0%,#F6FAF3 100%);
+}
+.timer-card[data-phase="break"]{
+  background:linear-gradient(180deg,#FFFFFF 0%,#FDF6E3 100%);
+}
+.timer-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+  margin-bottom:var(--sp-2);
+}
+.timer-head .card-title{margin-bottom:0}
+.phase-pill{
+  flex:none;
+  margin-left:auto;
+  font-size:var(--fs-12);
+  font-weight:600;
+  border-radius:var(--r-pill);
+  padding:4px 12px;
+  line-height:1.5;
+  background:var(--bg-green-tint);
+  color:var(--green-800);
+}
+.timer-card[data-phase="break"] .phase-pill{
+  background:var(--bg-warm);
+  color:var(--on-warm);
+}
+.timer-time{
+  font-size:var(--fs-40);
+  line-height:1.2;
+  font-weight:700;
+  letter-spacing:1px;
   text-align:center;
-  color:var(--ink-2);
+  font-variant-numeric:tabular-nums;
+  margin:var(--sp-2) 0 var(--sp-3);
+  color:var(--ink);
+}
+.timer-track{
+  height:6px;
+  border-radius:var(--r-pill);
+  background:var(--bg-card-2);
+  overflow:hidden;
+  margin-bottom:var(--sp-4);
+}
+.timer-fill{
+  display:block;
+  height:100%;
+  border-radius:var(--r-pill);
+  background:var(--green-700);
+  transition:width 250ms linear,background var(--dur) ease-out;
+}
+.timer-card[data-phase="break"] .timer-fill{background:var(--bg-warm-deep)}
+.timer-actions{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:10px;
+  align-items:stretch;
+}
+.timer-actions .btn{min-height:48px}
+
+/* ---------- V4 我的数据（F5） ---------- */
+.stats-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
   margin-bottom:var(--sp-3);
 }
-.placeholder svg{margin:0 auto var(--sp-3);color:#AFC2B0}
-.placeholder-title{font-size:var(--fs-16);font-weight:600;color:var(--ink);line-height:1.5}
-.placeholder-text{font-size:var(--fs-14);color:var(--ink-2);margin-top:4px;overflow-wrap:anywhere}
-.placeholder--timer{padding:var(--sp-5) var(--sp-4)}
+.stat-card{
+  margin-bottom:0;
+  padding:var(--sp-4) 8px;
+  text-align:center;
+}
+.stat-num{
+  font-size:var(--fs-34);
+  line-height:1.15;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  color:var(--ink);
+}
+.stat-label{
+  font-size:var(--fs-12);
+  color:var(--ink-2);
+  line-height:1.5;
+  margin-top:4px;
+}
+.streak-text{
+  font-size:var(--fs-14);
+  font-weight:600;
+  line-height:1.5;
+  margin-bottom:var(--sp-2);
+}
+.progress-track{
+  height:10px;
+  border-radius:var(--r-pill);
+  background:var(--bg-card-2);
+  overflow:hidden;
+  margin-top:var(--sp-2);
+}
+.progress-fill{
+  display:block;
+  height:100%;
+  border-radius:var(--r-pill);
+  background:var(--green-700);
+  transition:width var(--dur-2) ease-out;
+}
+.progress-fill--warm{background:var(--bg-warm-deep)}
+.goal-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:8px;
+  text-align:center;
+  margin-bottom:var(--sp-3);
+}
+.goal-num{
+  font-size:var(--fs-18);
+  font-weight:700;
+  line-height:1.3;
+  font-variant-numeric:tabular-nums;
+}
+.goal-label{
+  font-size:var(--fs-12);
+  color:var(--ink-2);
+  line-height:1.5;
+}
+.chart{
+  display:grid;
+  grid-template-columns:repeat(7,minmax(0,1fr));
+  gap:6px;
+  align-items:end;
+  padding-top:var(--sp-1);
+}
+.chart-col{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:4px;
+  min-width:0;
+}
+.chart-val{
+  font-size:var(--fs-12);
+  line-height:1.3;
+  color:var(--ink-2);
+  font-variant-numeric:tabular-nums;
+}
+.chart-bar-area{
+  height:96px;
+  width:100%;
+  display:flex;
+  align-items:flex-end;
+  justify-content:center;
+}
+.chart-bar{
+  display:block;
+  width:100%;
+  max-width:26px;
+  min-height:6px;
+  border-radius:6px 6px 0 0;
+  background:var(--bg-green-fill);
+  transition:height var(--dur-2) ease-out;
+}
+.chart-bar--today{background:var(--green-700)}
+.chart-date{
+  font-size:var(--fs-12);
+  line-height:1.3;
+  color:var(--ink-2);
+  white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+.chart-empty{
+  font-size:var(--fs-14);
+  color:var(--ink-2);
+  text-align:center;
+  margin-top:var(--sp-3);
+  line-height:1.5;
+}
+.encourage{
+  font-size:var(--fs-14);
+  color:var(--ink-2);
+  text-align:center;
+  margin:var(--sp-4) 0 var(--sp-2);
+}
 
 /* ---------- V2 表单 ---------- */
 .field{margin-bottom:var(--sp-4);min-width:0}
