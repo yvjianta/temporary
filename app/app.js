@@ -245,12 +245,17 @@
     return m >= s && m <= e;
   }
 
-  // 仅 finish 记录计自习日；同日去重；今天未完成但昨天连续则不断签
+  // 统一口径：只有用户侧的 finish 记录计为完成（排除搭子模拟回应）
+  function isUserFinish(rec) {
+    return !!rec && rec.type === 'finish' && rec.actor === 'me';
+  }
+
+  // 仅用户 finish 记录计自习日；同日去重；今天未完成但昨天连续则不断签
   function recomputeDays(records) {
     var doneDays = {};
     if (Array.isArray(records)) {
       records.forEach(function (rec) {
-        if (!rec || rec.type !== 'finish' || typeof rec.time !== 'string') return;
+        if (!isUserFinish(rec) || typeof rec.time !== 'string') return;
         var key = null;
         if (/^\d{4}-\d{2}-\d{2}$/.test(rec.time)) {
           key = rec.time;
@@ -275,15 +280,13 @@
     return { totalDays: totalDays, streak: streak };
   }
 
-  // 近 7 个本地自然日（含今天）的 finish 记录条数，按日期升序返回
+  // 近 7 个本地自然日（含今天）的用户 finish 记录条数，按日期升序返回
   function buildLast7Days(records, now) {
     var base = now instanceof Date ? now : new Date();
     var counts = {};
     if (Array.isArray(records)) {
       records.forEach(function (rec) {
-        if (!rec || rec.type !== 'finish' || typeof rec.time !== 'string') return;
-        // 仅统计用户侧 finish，排除搭子模拟回应的重复 finish，保证一次完成只计 1 次
-        if (rec.actor === 'buddy') return;
+        if (!isUserFinish(rec) || typeof rec.time !== 'string') return;
         var key = null;
         if (/^\d{4}-\d{2}-\d{2}$/.test(rec.time)) {
           key = rec.time;
@@ -1844,6 +1847,7 @@
   // 纯函数挂到命名空间，便于自动化核对统计重算与时间窗口径（非产品功能入口）
   window.SelfBuddy = {
     STORAGE_KEYS: STORAGE_KEYS.slice(),
+    isUserFinish: isUserFinish,
     recomputeDays: recomputeDays,
     isWithinPunchWindow: isWithinPunchWindow,
     buildLast7Days: buildLast7Days
