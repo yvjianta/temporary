@@ -35,6 +35,12 @@
   var REPLY_MAX = 3000;
   var STATUS_TEXT = { pending: '待开始', ongoing: '进行中', done: '已完成' };
   var READONLY_MSG = '该约定已完成，记录仅供查看';
+  var FOCUS_SECONDS = 1500;
+  var BREAK_SECONDS = 300;
+  var FOCUS_DONE_MSG = '完成 1 个专注番茄，休息一下吧';
+  var BREAK_DONE_MSG = '休息结束，开始下一个番茄吧';
+  var CHART_EMPTY_MSG = '还没有完成记录，去完成第一条自习约定吧';
+  var GOAL_TARGET_DAYS = 7;
 
   var DEGRADE_MSG = '本地数据读取异常，已恢复该部分初始数据';
   var STORAGE_FULL_MSG = '本地存储空间不足，请清理浏览器站点数据后重试';
@@ -164,11 +170,20 @@
     degraded: false
   };
 
+  // 番茄钟运行态仅存内存；刷新后回到 focus 25:00 待开始
+  var timer = {
+    phase: 'focus',
+    mode: 'idle',
+    endAt: null,
+    remainingMs: FOCUS_SECONDS * 1000
+  };
+
   var els = {};
   var currentRoute = null;
   var toastHideId = null;
   var dialogOpener = null;
   var windowTickerId = null;
+  var timerTickerId = null;
 
   /* ---------------- 日期与统计纯函数 ---------------- */
 
@@ -258,6 +273,40 @@
       cursor.setDate(cursor.getDate() - 1);
     }
     return { totalDays: totalDays, streak: streak };
+  }
+
+  // 近 7 个本地自然日（含今天）的 finish 记录条数，按日期升序返回
+  function buildLast7Days(records, now) {
+    var base = now instanceof Date ? now : new Date();
+    var counts = {};
+    if (Array.isArray(records)) {
+      records.forEach(function (rec) {
+        if (!rec || rec.type !== 'finish' || typeof rec.time !== 'string') return;
+        // 仅统计用户侧 finish，排除搭子模拟回应的重复 finish，保证一次完成只计 1 次
+        if (rec.actor === 'buddy') return;
+        var key = null;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(rec.time)) {
+          key = rec.time;
+        } else {
+          var d = new Date(rec.time);
+          if (!isNaN(d.getTime())) key = localYMD(d);
+        }
+        if (key) counts[key] = (counts[key] || 0) + 1;
+      });
+    }
+    var out = [];
+    for (var i = 6; i >= 0; i--) {
+      var day = new Date(base.getTime());
+      day.setHours(12, 0, 0, 0);
+      day.setDate(day.getDate() - i);
+      var ymd = localYMD(day);
+      out.push({
+        date: (day.getMonth() + 1) + '/' + day.getDate(),
+        key: ymd,
+        count: counts[ymd] || 0
+      });
+    }
+    return out;
   }
 
   /* ---------------- 本地存储读写与容错 ---------------- */
@@ -509,6 +558,139 @@
       els.toast.classList.remove('is-show');
       toastHideId = null;
     }, 2000);
+  }
+
+  /* ---------------- F4 番茄钟（时间戳引擎，运行态仅内存） ---------------- */
+
+  function timerTotalMs() {
+    return (timer.phase === 'break' ? BREAK_SECONDS : FOCUS_SECONDS) * 1000;
+  }
+
+  function timerRemainingMs() {
+    if (timer.mode === 'running' && timer.endAt !== null) {
+      return Math.max(0, timer.endAt - Date.now());
+    }
+    return Math.max(0, timer.remainingMs);
+  }
+
+  function fmtTimer(ms) {
+    var totalSec = Math.max(0, Math.ceil(ms / 1000));
+    var m = Math.floor(totalSec / 60);
+    var s = totalSec % 60;
+    return pad2(m) + ':' + pad2(s);
+  }
+
+  function timerPhaseLabel() {
+    return timer.phase === 'break' ? '休息 5 分钟' : '专注中 25 分钟';
+  }
+
+  function timerMainLabel() {
+    if (timer.mode === 'running') return '暂停';
+    if (timer.mode === 'paused') return '继续';
+    return '开始';
+  }
+
+  function renderTimerCard() {
+    if (!els.timerCard) return;
+    var rem = timerRemainingMs();
+    var total = timerTotalMs();
+    var pct = total > 0 ? Math.max(0, Math.min(100, (rem / total) * 100)) : 0;
+    els.timerCard.setAttribute('data-phase', timer.phase);
+    els.timerCard.setAttribute('data-mode', timer.mode);
+    if (els.timerTime) els.timerTime.textContent = fmtTimer(rem);
+    if (els.timerPhase) els.timerPhase.textContent = timerPhaseLabel();
+    if (els.timerMainBtn) els.timerMainBtn.textContent = timerMainLabel();
+    if (els.timerFill) els.timerFill.style.width = pct.toFixed(2) + '%';
+    if (els.timerTrack) {
+      els.timerTrack.setAttribute('aria-valuenow', String(Math.round(pct)));
+      els.timerTrack.setAttribute('aria-valuetext', fmtTimer(rem));
+    }
+  }
+
+  function ensureTimerTicker() {
+    if (timerTickerId !== null) return;
+    timerTickerId = setInterval(tickTimer, 250);
+  }
+
+  function stopTimerTicker() {
+    if (timerTickerId !== null) {
+      clearInterval(timerTickerId);
+      timerTickerId = null;
+    }
+  }
+
+  function tickTimer() {
+    if (timer.mode !== 'running') return;
+    var rem = timer.endAt - Date.now();
+    if (rem <= 0) {
+      handleTimerComplete();
+      return;
+    }
+    timer.remainingMs = rem;
+    renderTimerCard();
+  }
+
+  function startTimer() {
+    if (timer.mode === 'running') return;
+    if (timer.mode === 'idle' || timer.remainingMs <= 0) {
+      timer.remainingMs = timerTotalMs();
+    }
+    timer.endAt = Date.now() + timer.remainingMs;
+    timer.mode = 'running';
+    ensureTimerTicker();
+    renderTimerCard();
+  }
+
+  function pauseTimer() {
+    if (timer.mode !== 'running') return;
+    timer.remainingMs = Math.max(0, timer.endAt - Date.now());
+    timer.endAt = null;
+    timer.mode = 'paused';
+    stopTimerTicker();
+    renderTimerCard();
+  }
+
+  function resetTimer() {
+    stopTimerTicker();
+    timer.phase = 'focus';
+    timer.mode = 'idle';
+    timer.endAt = null;
+    timer.remainingMs = FOCUS_SECONDS * 1000;
+    renderTimerCard();
+  }
+
+  function handleTimerComplete() {
+    if (timer.phase === 'focus') {
+      var today = todayYMD();
+      var prevCount = state.stats.focusCount;
+      var prevDate = state.stats.focusDate;
+      if (state.stats.focusDate !== today) {
+        state.stats.focusCount = 0;
+        state.stats.focusDate = today;
+      }
+      state.stats.focusCount = (isFiniteNumber(state.stats.focusCount) ? state.stats.focusCount : 0) + 1;
+      if (writeRoot('stats', state.stats)) {
+        showToast(FOCUS_DONE_MSG);
+      } else {
+        state.stats.focusCount = prevCount;
+        state.stats.focusDate = prevDate;
+      }
+      timer.phase = 'break';
+      timer.mode = 'running';
+      timer.remainingMs = BREAK_SECONDS * 1000;
+      timer.endAt = Date.now() + timer.remainingMs;
+      ensureTimerTicker();
+      renderTimerCard();
+      if (currentRoute === 'data') renderV4();
+    } else {
+      stopTimerTicker();
+      timer.phase = 'focus';
+      timer.mode = 'idle';
+      timer.endAt = null;
+      timer.remainingMs = FOCUS_SECONDS * 1000;
+      renderTimerCard();
+      showToast(BREAK_DONE_MSG);
+    }
   }
 
   /* ---------------- V1 匹配台渲染 ---------------- */
@@ -1021,6 +1203,78 @@
     if (tl) tl.scrollTop = tl.scrollHeight;
   }
 
+  /* ---------------- F5 V4 我的数据（全部由 punchRecords / selfCourses 重算） ---------------- */
+
+  function renderV4() {
+    if (!els.v4Content) return;
+    var today = todayYMD();
+    if (state.stats.focusDate !== today) {
+      state.stats.focusCount = 0;
+      state.stats.focusDate = today;
+      writeRootSilent('stats', state.stats);
+    }
+    var focusCount = isFiniteNumber(state.stats.focusCount) ? Math.max(0, Math.round(state.stats.focusCount)) : 0;
+    var days = recomputeDays(state.punches);
+    if (state.stats.totalDays !== days.totalDays || state.stats.streak !== days.streak) {
+      state.stats.totalDays = days.totalDays;
+      state.stats.streak = days.streak;
+      writeRootSilent('stats', state.stats);
+    }
+    var totalDays = days.totalDays;
+    var streak = days.streak;
+    var streakWidth = Math.round(Math.min(streak / GOAL_TARGET_DAYS, 1) * 10000) / 100;
+    var streakAria = Math.max(0, Math.min(100, Math.round(streakWidth)));
+    var streakText = '连续自习 ' + streak + ' 天 / 目标 ' + GOAL_TARGET_DAYS + ' 天';
+
+    var total = state.courses.length;
+    var done = state.courses.filter(function (c) { return c && c.status === 'done'; }).length;
+    var rate = total === 0 ? 0 : Math.round(done / total * 100);
+
+    var week = buildLast7Days(state.punches);
+    var maxCount = 0;
+    week.forEach(function (d) { if (d.count > maxCount) maxCount = d.count; });
+    var barsHtml = week.map(function (d) {
+      var h = maxCount === 0 ? 6 : Math.max(6, Math.round(d.count / maxCount * 96));
+      var todayCls = d.key === today ? ' chart-bar--today' : '';
+      return '<div class="chart-col" data-date="' + escapeHtml(d.key) + '" data-count="' + d.count + '">' +
+        '<span class="chart-val">' + d.count + '</span>' +
+        '<div class="chart-bar-area"><span class="chart-bar' + todayCls + '" style="height:' + h + 'px"></span></div>' +
+        '<span class="chart-date">' + escapeHtml(d.date) + '</span>' +
+      '</div>';
+    }).join('');
+
+    els.v4Content.innerHTML =
+      '<div class="stats-grid">' +
+        '<div class="card stat-card"><p class="stat-num" id="statFocusCount">' + focusCount + '</p><p class="stat-label">今日专注次数</p></div>' +
+        '<div class="card stat-card"><p class="stat-num" id="statTotalDays">' + totalDays + '</p><p class="stat-label">累计完成天数</p></div>' +
+        '<div class="card stat-card"><p class="stat-num" id="statStreak">' + streak + '</p><p class="stat-label">连续天数</p></div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<p class="card-title">连续天数</p>' +
+        '<p class="streak-text" id="streakText">' + escapeHtml(streakText) + '</p>' +
+        '<div class="progress-track" id="streakTrack" role="progressbar" aria-label="连续自习天数进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + streakAria + '" aria-valuetext="' + escapeHtml(streakText) + '">' +
+          '<span class="progress-fill progress-fill--warm" id="streakFill" style="width:' + streakWidth + '%"></span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<p class="card-title">达成目标</p>' +
+        '<div class="goal-grid">' +
+          '<div><p class="goal-num" id="goalTotal">' + total + '</p><p class="goal-label">约定总数</p></div>' +
+          '<div><p class="goal-num" id="goalDone">' + done + '</p><p class="goal-label">已完成</p></div>' +
+          '<div><p class="goal-num" id="goalRate">' + rate + '%</p><p class="goal-label">完成率</p></div>' +
+        '</div>' +
+        '<div class="progress-track" id="goalTrack" role="progressbar" aria-label="达成目标完成率" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + rate + '">' +
+          '<span class="progress-fill" id="goalFill" style="width:' + rate + '%"></span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<p class="card-title">近 7 日专注完成 <span class="hint">每日完成打卡次数</span></p>' +
+        '<div class="chart" id="weekChart" role="img" aria-label="近 7 日每日完成次数柱状图">' + barsHtml + '</div>' +
+        (maxCount === 0 ? '<p class="chart-empty" id="chartEmpty">' + escapeHtml(CHART_EMPTY_MSG) + '</p>' : '') +
+      '</div>' +
+      '<p class="encourage">今天读过的每一页，都算数。</p>';
+  }
+
   function renderV3() {
     if (!els.v3Summary) return;
     var ongoing = ongoingCourses();
@@ -1232,7 +1486,10 @@
     if (windowTickerId) return;
     windowTickerId = setInterval(refreshV3Window, 10000);
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) refreshV3Window();
+      if (!document.hidden) {
+        refreshV3Window();
+        tickTimer();
+      }
     });
   }
 
@@ -1305,6 +1562,17 @@
       if (!btn || !els.buddyList.contains(btn)) return;
       selectBuddyFromDialog(btn.getAttribute('data-buddy-id'));
     });
+
+    // 番茄钟（F4）
+    if (els.timerMainBtn) {
+      els.timerMainBtn.addEventListener('click', function () {
+        if (timer.mode === 'running') pauseTimer();
+        else startTimer();
+      });
+    }
+    if (els.timerResetBtn) {
+      els.timerResetBtn.addEventListener('click', resetTimer);
+    }
 
     els.courseList.addEventListener('click', function (event) {
       var btn = closestEl(event.target, '[data-act]');
@@ -1445,6 +1713,8 @@
       renderCourseList();
     } else if (route === 'checkin') {
       renderV3();
+    } else if (route === 'data') {
+      renderV4();
     } else if (route === 'match') {
       syncPoolSelection();
     }
@@ -1526,6 +1796,14 @@
       v3States: document.getElementById('v3States'),
       v3Punch: document.getElementById('v3Punch'),
       v3Timeline: document.getElementById('v3Timeline'),
+      timerCard: document.getElementById('timerCard'),
+      timerPhase: document.getElementById('timerPhase'),
+      timerTime: document.getElementById('timerTime'),
+      timerTrack: document.getElementById('timerTrack'),
+      timerFill: document.getElementById('timerFill'),
+      timerMainBtn: document.getElementById('timerMainBtn'),
+      timerResetBtn: document.getElementById('timerResetBtn'),
+      v4Content: document.getElementById('v4Content'),
       buddyMask: document.getElementById('buddyMask'),
       buddyDialog: document.getElementById('buddyDialog'),
       buddyClose: document.getElementById('buddyClose'),
@@ -1548,6 +1826,8 @@
     renderFormTagChips();
     renderBuddyBar();
     renderCourseList();
+    renderTimerCard();
+    renderV4();
 
     if (state.ui.currentBuddyId) {
       var restored = findBuddy(state.ui.currentBuddyId);
@@ -1565,7 +1845,8 @@
   window.SelfBuddy = {
     STORAGE_KEYS: STORAGE_KEYS.slice(),
     recomputeDays: recomputeDays,
-    isWithinPunchWindow: isWithinPunchWindow
+    isWithinPunchWindow: isWithinPunchWindow,
+    buildLast7Days: buildLast7Days
   };
 
   if (document.readyState === 'loading') {

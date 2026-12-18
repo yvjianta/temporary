@@ -127,11 +127,20 @@
 
       <div id="v3Summary"></div>
 
-      <!-- 番茄钟占位：F4 计时器留待下一阶段，不写计时业务 -->
-      <div class="placeholder placeholder--timer" id="timerPlaceholder">
-        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>
-        <p class="placeholder-title">专注计时器准备中</p>
-        <p class="placeholder-text">25 分钟专注 + 5 分钟休息的番茄钟将在下一阶段接入，本轮先专注约定与打卡。</p>
+      <!-- F4 专注计时器：V3 常驻独立卡片，不依赖约定状态与打卡时间窗 -->
+      <div class="card timer-card" id="timerCard" data-phase="focus" data-mode="idle">
+        <div class="timer-head">
+          <p class="card-title">专注计时器 <span class="hint">独立计时，不受打卡时间窗限制</span></p>
+          <span class="phase-pill" id="timerPhase">专注中 25 分钟</span>
+        </div>
+        <p class="timer-time" id="timerTime">25:00</p>
+        <div class="timer-track" id="timerTrack" role="progressbar" aria-label="番茄钟剩余进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+          <span class="timer-fill" id="timerFill" style="width:100%"></span>
+        </div>
+        <div class="timer-actions">
+          <button type="button" class="btn btn--primary btn--block" id="timerMainBtn">开始</button>
+          <button type="button" class="btn btn--quiet" id="timerResetBtn">重置</button>
+        </div>
       </div>
 
       <div id="v3Empty"></div>
@@ -140,14 +149,10 @@
       <div id="v3Timeline"></div>
     </section>
 
-    <!-- ============ V4 我的数据（占位） ============ -->
+    <!-- ============ V4 我的数据 ============ -->
     <section class="view" id="view-v4" role="tabpanel" aria-labelledby="tab-v4" tabindex="-1" hidden>
       <h2 class="view-title">我的数据 <span class="sub">慢慢积累，都会算数</span></h2>
-      <div class="placeholder">
-        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 20h16"/><rect x="6" y="11" width="3.4" height="6" rx="1"/><rect x="10.8" y="7" width="3.4" height="10" rx="1"/><rect x="15.6" y="13" width="3.4" height="4" rx="1"/></svg>
-        <p class="placeholder-title">我的数据功能准备中</p>
-        <p class="placeholder-text">今日专注、累计天数与近 7 日图表将在下一阶段接入。</p>
-      </div>
+      <div id="v4Content"></div>
     </section>
 
   </main>
